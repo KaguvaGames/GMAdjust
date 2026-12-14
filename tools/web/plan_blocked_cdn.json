@@ -1,0 +1,10 @@
+{
+  "timeout": 150000,
+  "pre": [
+    {"cdp": ["Page.addScriptToEvaluateOnNewDocument", {"source": "window.GMADJUST_WEB_SDK_URL = 'http://127.0.0.1:9/blocked-adjust.min.js';"}]}
+  ],
+  "steps": [
+    {"until": "GMADJ: RESULT", "timeout": 120000},
+    {"eval": "JSON.stringify({adjust: typeof window.Adjust})"}
+  ]
+}

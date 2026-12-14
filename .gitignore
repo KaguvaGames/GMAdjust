@@ -1,0 +1,5 @@
+# vendor downloads kept for reference while building (Adjust's SDKs are fetched, never committed)
+_sdk/
+source/GMAdjust_gml/extensions/GMAdjust/source/third_party/AdjustSdk.xcframework/
+# CMake / Xcode build trees
+source/GMAdjust_gml/extensions/GMAdjust/source/out/

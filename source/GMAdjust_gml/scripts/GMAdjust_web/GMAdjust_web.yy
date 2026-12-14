@@ -1,0 +1,10 @@
+{
+  "$GMScript":"v1",
+  "%Name":"GMAdjust_web",
+  "isCompatibility":false,
+  "isDnD":false,
+  "name":"GMAdjust_web",
+  "parent":{"name":"GMAdjust","path":"folders/GMAdjust.yy",},
+  "resourceType":"GMScript",
+  "resourceVersion":"2.0",
+}

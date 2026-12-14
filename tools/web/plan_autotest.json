@@ -1,0 +1,9 @@
+{
+  "timeout": 150000,
+  "pre": [],
+  "steps": [
+    {"until": "GMADJ: RESULT", "timeout": 120000},
+    {"shot": "tests"},
+    {"eval": "JSON.stringify({adjust: typeof window.Adjust, init: window.Adjust ? typeof window.Adjust.initSdk : 'none', scripts: Array.from(document.scripts).map(s => s.src).filter(Boolean)})"}
+  ]
+}

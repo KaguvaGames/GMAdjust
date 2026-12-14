@@ -1,0 +1,604 @@
+[gml_api]
+module GMAdjust;
+
+// GMAdjust: Adjust mobile attribution for GameMaker.
+//   Android: Adjust Android SDK v5 (Java, com.adjust.sdk:adjust-android).  iOS: Adjust iOS SDK v5 (Objective-C,
+//   pod 'Adjust').  HTML5: Adjust Web SDK v5 (a smaller feature set: see each function).
+//   Windows / macOS / Linux: stubs; every call answers AdjustStatus.NotSupported.
+//
+// Conventions
+//  - Every function that can fail returns an AdjustStatus at once (Ok = the request was accepted).
+//  - Every function that takes a one-shot callback calls it EXACTLY ONCE, on a later frame, on the game's thread, also
+//    when the returned status is not Ok. The callback gets one struct `result`:
+//        result.success        bool
+//        result.status         AdjustStatus
+//        result.error_message  string ("" on success)
+//    plus the fields named next to each function (always present; undefined / "" when the call failed).
+//  - Listeners (adjust_set_*_listener) stay set and are called each time Adjust reports something. What Adjust reports
+//    before a listener is set is kept (the latest attribution / deep link, up to 32 event and session results) and
+//    delivered as soon as the listener is set.
+//  - Key/value parameters (callback_params, partner_params) are flat string arrays: [key1, value1, key2, value2, ...].
+//    adjust_params(struct) (GMAdjust_Tools) makes one from a struct.
+
+// ============================================================
+// Enums
+// ============================================================
+
+// Returned by every function that can fail, and result.status in every callback
+[global, bind = typed_gml]
+enum AdjustStatus : int32
+{
+    Ok = 0,
+    // adjust_init has not been called yet
+    NotInitialized = -1,
+    // Not available on this platform (desktop, or a feature of another OS)
+    NotSupported = -2,
+    // An argument is empty or out of range (adjust_get_last_error says which)
+    InvalidArgument = -3,
+    // adjust_init was already called (Adjust starts once per run)
+    AlreadyInitialized = -4,
+    // Android: no Activity yet
+    NoActivity = -5,
+    // A request of the same kind is still running (the ATT prompt): wait for its callback
+    Busy = -6,
+    // Adjust answered with an error (result.error_message says what)
+    SdkError = -100,
+}
+
+[global, bind = typed_gml]
+enum AdjustEnvironment : int32
+{
+    // Test traffic: shows in the Adjust dashboard's testing console only
+    Sandbox = 0,
+    // Real users. Never ship a build with Sandbox
+    Production = 1,
+}
+
+[global, bind = typed_gml]
+enum AdjustLogLevel : int32
+{
+    Verbose = 0,
+    Debug = 1,
+    Info = 2,
+    Warn = 3,
+    Error = 4,
+    Assert = 5,
+    // No logs at all (in Production Adjust only allows Suppress or the default)
+    Suppress = 6,
+}
+
+// Where Adjust sends its traffic (AdjustConfig.url_strategy)
+[global, bind = typed_gml]
+enum AdjustUrlStrategy : int32
+{
+    // Adjust's default domains
+    Default = 0,
+    // adjust.net.in first, adjust.com as fallback
+    India = 1,
+    // adjust.world first, adjust.com as fallback
+    China = 2,
+    // adjust.cn only
+    Cn = 3,
+    // Data residency: EU servers only
+    DataResidencyEU = 4,
+    // Data residency: Turkey servers only
+    DataResidencyTR = 5,
+    // Data residency: US servers only
+    DataResidencyUS = 6,
+}
+
+// iOS App Tracking Transparency status (Apple's values). Unavailable: not iOS, or iOS < 14
+[global, bind = typed_gml]
+enum AdjustAttStatus : int32
+{
+    Unavailable = -1,
+    NotDetermined = 0,
+    Restricted = 1,
+    Denied = 2,
+    Authorized = 3,
+}
+
+// adjust_remove_listener
+[global, bind = typed_gml]
+enum AdjustListener : int32
+{
+    Attribution = 0,
+    Event = 1,
+    Session = 2,
+    DeferredDeeplink = 3,
+    Deeplink = 4,
+    Skan = 5,
+    RemoteTrigger = 6,
+    ThirdPartySharing = 7,
+}
+
+// ============================================================
+// Records
+// ============================================================
+
+// adjust_init. app_token and environment are required, every other field is optional
+[global]
+class `[[AdjustConfig]]` prototype Object
+{
+    // The app token from the Adjust dashboard (12 characters). Each store app has its own
+    [field] property app_token : string { get; set; }
+
+    // AdjustEnvironment
+    [field] property environment : int32 { get; set; }
+
+    // AdjustLogLevel. Default Info (Sandbox) / the SDK's choice (Production)
+    [field, type_hint = `int32?`]
+    property log_level : gmval { get; set; }
+
+    // AdjustUrlStrategy. Default Default
+    [field, type_hint = `int32?`]
+    property url_strategy : gmval { get; set; }
+
+    // Tracker token for installs Adjust cannot attribute (organic)
+    [field, type_hint = `string?`]
+    property default_tracker : gmval { get; set; }
+
+    // Your own device id, sent with every package
+    [field, type_hint = `string?`]
+    property external_device_id : gmval { get; set; }
+
+    // Keep sending while the app is in the background. Default false
+    [field, type_hint = `bool?`]
+    property send_in_background : gmval { get; set; }
+
+    // Ask Adjust for the cost data of the attribution (cost_type / cost_amount / cost_currency). Default false
+    [field, type_hint = `bool?`]
+    property cost_data_in_attribution : gmval { get; set; }
+
+    // Mark this app as COPPA (child-directed): no device ids are read or sent. Default false
+    [field, type_hint = `bool?`]
+    property coppa_compliance : gmval { get; set; }
+
+    // Android: the app is in Google Play's Designed for Families program. Default false
+    [field, type_hint = `bool?`]
+    property play_store_kids_compliance : gmval { get; set; }
+
+    // Read device ids only once per install. Default false
+    [field, type_hint = `bool?`]
+    property device_ids_reading_once : gmval { get; set; }
+
+    // Don't send the first session until adjust_end_first_session_delay (to set consent / COPPA first). Default false
+    [field, type_hint = `bool?`]
+    property first_session_delay : gmval { get; set; }
+
+    // How many deduplication ids Adjust remembers. Default: the SDK's (10)
+    [field, type_hint = `int32?`]
+    property event_deduplication_ids_max_size : gmval { get; set; }
+
+    // Open a deferred deep link by itself when it arrives (Adjust's default). false: only the
+    // deferred deeplink listener gets it. Default true
+    [field, type_hint = `bool?`]
+    property launch_deferred_deeplink : gmval { get; set; }
+
+    // Pass every deep link that opens the app to Adjust (adjust_process_deeplink) by itself. Default true
+    [field, type_hint = `bool?`]
+    property process_deeplinks : gmval { get; set; }
+
+    // Store the app comes from ("google", "amazon", "huawei"...). Default: Adjust detects it
+    [field, type_hint = `string?`]
+    property store_name : gmval { get; set; }
+
+    // The app's id in that store
+    [field, type_hint = `string?`]
+    property store_app_id : gmval { get; set; }
+
+    // Android: Meta install referrer app id
+    [field, type_hint = `string?`]
+    property fb_app_id : gmval { get; set; }
+
+    // Android: track preinstalled apps. Default false
+    [field, type_hint = `bool?`]
+    property preinstall_tracking : gmval { get; set; }
+
+    // iOS: don't read the IDFA. Default false
+    [field, type_hint = `bool?`]
+    property disable_idfa_reading : gmval { get; set; }
+
+    // iOS: don't use Apple Search Ads attribution (AdServices). Default false
+    [field, type_hint = `bool?`]
+    property disable_ad_services : gmval { get; set; }
+
+    // iOS: don't register for SKAdNetwork / AdAttributionKit. Default false
+    [field, type_hint = `bool?`]
+    property disable_skan_attribution : gmval { get; set; }
+
+    // iOS: Adjust LinkMe (pasteboard deferred deep links). Default false
+    [field, type_hint = `bool?`]
+    property link_me : gmval { get; set; }
+
+    // iOS: seconds (up to 360) the first session waits for the ATT answer. Default 0
+    [field, type_hint = `int32?`]
+    property att_consent_waiting_interval : gmval { get; set; }
+
+    // iOS: never touch App Tracking Transparency. Default false
+    [field, type_hint = `bool?`]
+    property disable_att_usage : gmval { get; set; }
+}
+
+// adjust_track_event, adjust_verify_and_track_purchase
+[global]
+class `[[AdjustEvent]]` prototype Object
+{
+    // The event token from the Adjust dashboard (6 characters)
+    [field] property event_token : string { get; set; }
+
+    // Revenue in currency units (1.99). Needs currency
+    [field, type_hint = `real?`]
+    property revenue : gmval { get; set; }
+
+    // ISO 4217 code ("EUR")
+    [field, type_hint = `string?`]
+    property currency : gmval { get; set; }
+
+    // Adjust drops a second event with the same id (purchases: the transaction / order id)
+    [field, type_hint = `string?`]
+    property deduplication_id : gmval { get; set; }
+
+    // Your id for this event, echoed back in the event listener
+    [field, type_hint = `string?`]
+    property callback_id : gmval { get; set; }
+
+    // Purchases: the store product id
+    [field, type_hint = `string?`]
+    property product_id : gmval { get; set; }
+
+    // iOS purchases: the App Store transaction id
+    [field, type_hint = `string?`]
+    property transaction_id : gmval { get; set; }
+
+    // Android purchases: the Google Play purchase token
+    [field, type_hint = `string?`]
+    property purchase_token : gmval { get; set; }
+
+    // [key, value, key, value, ...] sent to your callback URLs
+    [field, type_hint = `string[]?`]
+    property callback_params : gmval { get; set; }
+
+    // [key, value, key, value, ...] sent to network partners
+    [field, type_hint = `string[]?`]
+    property partner_params : gmval { get; set; }
+}
+
+// adjust_track_ad_revenue
+[global]
+class `[[AdjustAdRevenue]]` prototype Object
+{
+    // The mediation source: "applovin_max_sdk", "admob_sdk", "ironsource_sdk", "unity_sdk", "publisher_sdk"...
+    [field] property source : string { get; set; }
+
+    [field, type_hint = `real?`]
+    property revenue : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property currency : gmval { get; set; }
+
+    [field, type_hint = `int32?`]
+    property ad_impressions_count : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property network : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property unit : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property placement : gmval { get; set; }
+
+    [field, type_hint = `string[]?`]
+    property callback_params : gmval { get; set; }
+
+    [field, type_hint = `string[]?`]
+    property partner_params : gmval { get; set; }
+}
+
+// adjust_track_third_party_sharing
+[global]
+class `[[AdjustThirdPartySharing]]` prototype Object
+{
+    // true / false turns sharing on / off for every partner; undefined only sends the options below
+    [field, type_hint = `bool?`]
+    property enabled : gmval { get; set; }
+
+    // [partner, key, value, partner, key, value, ...]: granular options (Google DMA: "google_dma", "eea", "1")
+    [field, type_hint = `string[]?`]
+    property granular_options : gmval { get; set; }
+
+    // [partner, key, "true"|"false", ...]: partner sharing settings ("all", "install", "events", "sessions"...)
+    [field, type_hint = `string[]?`]
+    property partner_sharing_settings : gmval { get; set; }
+}
+
+// adjust_verify_purchase
+[global]
+class `[[AdjustPurchase]]` prototype Object
+{
+    [field] property product_id : string { get; set; }
+
+    // iOS: the App Store transaction id
+    [field, type_hint = `string?`]
+    property transaction_id : gmval { get; set; }
+
+    // Android: the Google Play purchase token
+    [field, type_hint = `string?`]
+    property purchase_token : gmval { get; set; }
+}
+
+// adjust_track_subscription
+[global]
+class `[[AdjustSubscription]]` prototype Object
+{
+    // The price in currency units (4.99)
+    [field] property price : real { get; set; }
+
+    [field] property currency : string { get; set; }
+
+    // iOS: the App Store transaction id. Android: the Google Play order id
+    [field] property transaction_id : string { get; set; }
+
+    // Android: the product id (SKU)
+    [field, type_hint = `string?`]
+    property product_id : gmval { get; set; }
+
+    // Android: the purchase's signature
+    [field, type_hint = `string?`]
+    property signature : gmval { get; set; }
+
+    // Android: the purchase token
+    [field, type_hint = `string?`]
+    property purchase_token : gmval { get; set; }
+
+    // Purchase time, milliseconds since 1970-01-01 UTC. Default: unset
+    [field, type_hint = `real?`]
+    property purchase_time_ms : gmval { get; set; }
+
+    // iOS: the storefront country ("US")
+    [field, type_hint = `string?`]
+    property sales_region : gmval { get; set; }
+
+    [field, type_hint = `string[]?`]
+    property callback_params : gmval { get; set; }
+
+    [field, type_hint = `string[]?`]
+    property partner_params : gmval { get; set; }
+}
+
+// ============================================================
+// Setup
+// ============================================================
+
+// True on Android, iOS and HTML5 (Adjust is in this build); false on desktop
+[global, bind = typed_gml]
+function adjust_is_supported() : bool;
+
+// "GMAdjust <version> (<platform>)"
+[global, bind = typed_gml]
+function adjust_get_version() : string;
+
+// The last error a call returned, as text ("" when the last call succeeded)
+[global, bind = typed_gml]
+function adjust_get_last_error() : string;
+
+// Starts Adjust. Call it once, early, after setting the listeners you want (events Adjust reports before a listener
+// is set are kept for it). Returns Ok, AlreadyInitialized, InvalidArgument, NoActivity or NotSupported
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_init([type_hint = `AdjustConfig`] config: gmval) : gmval;
+
+[global, bind = typed_gml]
+function adjust_is_initialized() : bool;
+
+// Drops every listener and pending callback. Called by itself at game end
+[global, finish_fn, bind = typed_gml]
+function adjust_shutdown() : unit;
+
+// ============================================================
+// Listeners (set them before adjust_init; each replaces the previous one of its kind)
+// ============================================================
+
+// callback(attribution) each time the attribution changes: { tracker_token, tracker_name, network, campaign,
+// adgroup, creative, click_label, cost_type, cost_amount, cost_currency, fb_install_referrer, json }
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_attribution_listener(callback: func) : gmval;
+
+// callback(e) for every tracked event: { success, event_token, callback_id, message, timestamp, adid, will_retry, json }
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_event_listener(callback: func) : gmval;
+
+// callback(s) for every session: { success, message, timestamp, adid, will_retry, json }
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_session_listener(callback: func) : gmval;
+
+// callback({ url }) when Adjust has a deferred deep link (an install from a link). Not on HTML5
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_deferred_deeplink_listener(callback: func) : gmval;
+
+// callback({ url }) when a deep link (URL scheme, App Link / Universal Link) opens or reopens the app. Not on HTML5
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_deeplink_listener(callback: func) : gmval;
+
+// iOS: callback({ conversion_value, coarse_value, lock_window, error }) when Adjust updates the SKAdNetwork /
+// AdAttributionKit conversion value (strings, as Adjust gives them)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_skan_listener(callback: func) : gmval;
+
+// callback({ label, payload }) for an Adjust remote trigger (payload: JSON text). Android and iOS
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_remote_trigger_listener(callback: func) : gmval;
+
+// callback({ settings }) when the third-party sharing settings change (settings: JSON text). Android and iOS
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_third_party_sharing_listener(callback: func) : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_remove_listener([type_hint = `AdjustListener`] listener: int32) : gmval;
+
+// ============================================================
+// Tracking
+// ============================================================
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_track_event([type_hint = `AdjustEvent`] event: gmval) : gmval;
+
+// Ad revenue from a mediation SDK's impression callback. Android and iOS
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_track_ad_revenue([type_hint = `AdjustAdRevenue`] ad_revenue: gmval) : gmval;
+
+// A store subscription purchase or renewal (App Store / Google Play). Android and iOS
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_track_subscription([type_hint = `AdjustSubscription`] subscription: gmval) : gmval;
+
+// Asks Adjust to verify a store purchase. callback(result): result.verification_status ("success", "failure",
+// "unknown", "not_verified"), result.code, result.message. Android and iOS (needs Adjust's purchase verification)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_verify_purchase([type_hint = `AdjustPurchase`] purchase: gmval, callback: func) : gmval;
+
+// Verifies the purchase in the event (product_id + transaction_id on iOS / purchase_token on Android) and tracks the
+// event when it passes. Same callback as adjust_verify_purchase
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_verify_and_track_purchase([type_hint = `AdjustEvent`] event: gmval, callback: func) : gmval;
+
+// Global parameters, added to every event and session from now on. Work before adjust_init
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_add_global_callback_parameter(key: string, value: string) : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_remove_global_callback_parameter(key: string) : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_remove_global_callback_parameters() : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_add_global_partner_parameter(key: string, value: string) : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_remove_global_partner_parameter(key: string) : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_remove_global_partner_parameters() : gmval;
+
+// ============================================================
+// State, privacy and consent
+// ============================================================
+
+// Turns tracking back on (it stays off across launches after adjust_disable). HTML5: restarts the SDK
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_enable() : gmval;
+
+// Turns tracking off until adjust_enable (remembered across launches). HTML5: stops the SDK
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_disable() : gmval;
+
+// callback(result): result.enabled
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_is_enabled(callback: func) : gmval;
+
+// Offline mode: Adjust keeps what it tracks and sends it after adjust_switch_back_to_online_mode
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_switch_to_offline_mode() : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_switch_back_to_online_mode() : gmval;
+
+// GDPR right to be forgotten: Adjust erases this device's data and stops tracking it for good
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_gdpr_forget_me() : gmval;
+
+// Third-party sharing consent (also Google DMA: see adjust_set_google_dma_consent)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_track_third_party_sharing([type_hint = `AdjustThirdPartySharing`] sharing: gmval) : gmval;
+
+// Google DMA consent in one call: sends the granular options google_dma eea / ad_personalization / ad_user_data
+// ("1" / "0"). Android, iOS and HTML5
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_google_dma_consent(eea: bool, ad_personalization: bool, ad_user_data: bool) : gmval;
+
+// Measurement consent (Adjust's data privacy: measurement opt-in / opt-out). Android and iOS
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_track_measurement_consent(enabled: bool) : gmval;
+
+// Push token for uninstall / reinstall tracking (FCM token on Android, APNs token as hex text on iOS)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_push_token(token: string) : gmval;
+
+// Android and HTML5: an install referrer you got yourself
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_referrer(referrer: string) : gmval;
+
+// Sends the first session once AdjustConfig.first_session_delay held it
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_end_first_session_delay() : gmval;
+
+// While the first session is delayed: change COPPA compliance / Google Play kids compliance (Android) / the external
+// device id
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_coppa_compliance_in_delay(enabled: bool) : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_play_store_kids_compliance_in_delay(enabled: bool) : gmval;
+
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_set_external_device_id_in_delay(external_device_id: string) : gmval;
+
+// ============================================================
+// Deep links
+// ============================================================
+
+// Sends a deep link to Adjust (reattribution). Not needed for links that open the app when
+// AdjustConfig.process_deeplinks is true. referrer: Android, "" for none
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_process_deeplink(url: string, referrer: string) : gmval;
+
+// Sends a deep link and resolves Adjust short links. callback(result): result.url (the resolved link)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_process_and_resolve_deeplink(url: string, callback: func) : gmval;
+
+// The last deep link that opened the app. callback(result): result.url ("" when none)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_get_last_deeplink(callback: func) : gmval;
+
+// ============================================================
+// Ids and attribution
+// ============================================================
+
+// Adjust's device id. callback(result): result.adid ("" until the first session reached Adjust). HTML5: the web UUID
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_get_adid(callback: func) : gmval;
+
+// callback(result): result.attribution (the struct the attribution listener gets, or undefined when none yet)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_get_attribution(callback: func) : gmval;
+
+// The advertising id: IDFA on iOS (all zeros or "" without ATT consent), Google Advertising ID on Android
+// (needs play-services-ads-identifier). callback(result): result.advertising_id (HTML5: NotSupported)
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_get_advertising_id(callback: func) : gmval;
+
+// iOS: the IDFV. Android: Amazon Fire advertising id. HTML5: Adjust web_uuid. callback(result): result.vendor_id
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_get_vendor_id(callback: func) : gmval;
+
+// The native Adjust SDK version. callback(result): result.sdk_version
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_get_sdk_version(callback: func) : gmval;
+
+// ============================================================
+// iOS: App Tracking Transparency, SKAdNetwork / AdAttributionKit
+// ============================================================
+
+// Shows Apple's tracking prompt (once per install; the Info.plist needs NSUserTrackingUsageDescription: the
+// ATTUsageDescription option). callback(result): result.att_status (AdjustAttStatus). Not iOS: NotSupported
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_request_tracking_authorization(callback: func) : gmval;
+
+// AdjustAttStatus now (Unavailable off iOS)
+[global, bind = typed_gml, type_hint = `AdjustAttStatus`]
+function adjust_get_tracking_authorization_status() : gmval;
+
+// Updates the SKAdNetwork / AdAttributionKit conversion value (0-63). coarse_value: "low", "medium", "high" or ""
+// to leave it out. lock_window: lock the postback window. callback(result) when Apple answered
+[global, bind = typed_gml, type_hint = `AdjustStatus`]
+function adjust_update_skan_conversion_value(conversion_value: int32, coarse_value: string, lock_window: bool, callback: func) : gmval;
