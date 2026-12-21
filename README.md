@@ -133,6 +133,11 @@ The HTML5 build needs two fixes for extgen's ExtensionCore: `tools/patch_extcore
 **Never tried with a real Adjust account.** Adjust opens accounts only on request, so no app token of ours has
 reached its dashboard.
 
+## Support
+
+GMAdjust is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
+
 ## License
 
 GMAdjust: free to use, also in games you sell. Your game's credits must say "Uses GMAdjust by Kaguva Games". See [LICENSE](LICENSE).
