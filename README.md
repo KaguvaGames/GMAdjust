@@ -16,6 +16,19 @@ on every platform; every result comes back through a callback on the game thread
 What "verified" means here, exactly: see [TESTING.md](TESTING.md). Nothing has run against a real Adjust app yet: that
 needs your app token (and a device for Android / iOS).
 
+## When to use it
+
+**A good choice for:**
+
+- Phone games that pay for ads and already have an Adjust account to see which campaign brought each player.
+- Checking purchases, ad income and links that open the game with one set of functions on Android and iOS.
+
+**Better with something else:**
+
+- Teams still choosing a service: Adjust opens accounts only on request, and GMAppsFlyer has been tested with real servers on Android.
+- Learning how players play: use GMGameAnalytics. Attribution, finding which ad brought a player, only pays off when you buy ads.
+- Computer games: every call answers NotSupported, and on the web Adjust offers fewer functions than on phones.
+
 ## Quick start
 
 1. Put the extension in your game (the `GMAdjust` extension, the `ExtensionCore` extension, and the scripts
@@ -117,8 +130,8 @@ Made with extgen (YoYo's extension generator); edit only `spec.gmidl` and `sourc
 
 | What | How |
 |---|---|
-| GML wrappers, C++ / Java / ObjC glue | Mac: `~/tools/extgen/extgen --config config.json` in `extensions/GMAdjust/source`, then `perl tools/patch_extcore_web.pl source/GMAdjust_gml/scripts/ExtensionCore_api/ExtensionCore_api.gml` (extgen rewrites that file) |
-| Windows DLL | windowspc: `tools/windows/adj_build.ps1` (CMake preset `win-x64-release`) |
+| GML wrappers, C++ / Java / ObjC glue | Mac: `extgen --config config.json` in `extensions/GMAdjust/source`, then `perl tools/patch_extcore_web.pl source/GMAdjust_gml/scripts/ExtensionCore_api/ExtensionCore_api.gml` (extgen rewrites that file) |
+| Windows DLL | Windows: `tools/windows/adj_build.ps1` (CMake preset `win-x64-release`) |
 | macOS dylib | `cmake --preset macos-release && cmake --build --preset macos-release` |
 | iOS xcframework | `tools/mac/fetch_adjust_ios.sh` (headers only; the game links the pod), then preset `ios-xcframework-release`, target `package_ios_xcframework` |
 | Android | nothing to build: `AndroidSource/Java/GMAdjust.java` compiles with the game. Demo APK: `tools/build_android.ps1 -Config Autotest` |
