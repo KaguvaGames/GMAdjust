@@ -148,11 +148,11 @@ reached its dashboard.
 
 ## Support
 
-GMAdjust is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMAdjust is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
 
 ## License
 
-GMAdjust: free to use, also in games you sell. Your game's credits must say "Uses GMAdjust by Kaguva Games". See [LICENSE](LICENSE).
+GMAdjust: free to use, also in games you sell. Your game's credits must say "Uses GMAdjust by Kaguva". See [LICENSE](LICENSE).
 The Adjust SDKs are Adjust's, under their MIT licenses; they are fetched by Gradle,
 CocoaPods and the browser, never bundled here.
